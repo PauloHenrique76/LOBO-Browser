@@ -1,0 +1,51 @@
+name: Publicar LOBO Browser Android
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publicar-android.yml'
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v1.0.2-alpha
+    steps:
+      - name: Recuperar APK da compilação aprovada
+        run: |
+          set -euo pipefail
+          gh run download 47032318597 --repo "$GITHUB_REPOSITORY" --name LOBO-Browser-Android-APK-TESTE --dir arquivos
+          test -s arquivos/app-debug.apk
+          unzip -t arquivos/app-debug.apk
+          mv arquivos/app-debug.apk arquivos/LOBO-Browser-1.0.2-Android-TESTE.apk
+          cd arquivos
+          sha256sum LOBO-Browser-1.0.2-Android-TESTE.apk > SHA256SUMS.txt
+      - name: Publicar versão experimental
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Esta versão já existe; não será sobrescrita."
+            exit 1
+          fi
+          cat > notas.md <<'EOF'
+          # LOBO Browser 1.0.2 Alpha
+          PHC Especialistas Soft — versão experimental Android 8.0 ou superior.
+
+          Baixe o APK abaixo. Não é necessário descompactá-lo. Instale e abra o LOBO Browser.
+
+          - Compilação e análise estática concluídas no GitHub Actions.
+          - APK com assinatura de teste (debug), ainda sem auditoria independente ou validação em aparelho real.
+          - Usa Android System WebView. HTTPS obrigatório; limpeza de sessão em melhor esforço. Não garante anonimato nem substitui antivírus.
+          - Evite senhas bancárias ou dados confidenciais durante os testes. Não desative o Play Protect.
+          - SHA256SUMS.txt permite conferir a integridade do APK.
+
+          Código-fonte: https://github.com/PauloHenrique76/LOBO-Browser
+          Windows portátil: compilado para testes; publicação pública pendente de revisão de licenças de terceiros.
+          EOF
+          gh release create "$TAG" arquivos/LOBO-Browser-1.0.2-Android-TESTE.apk arquivos/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target d8e508c76e89c921984b9beda51cdfc09b3cb0f6 --title "LOBO Browser 1.0.2 Alpha — Android" --notes-file notas.md --prerelease
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets,isPrerelease
