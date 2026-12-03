@@ -1,3 +1,4 @@
 # LOBO Browser
-
-PHC Especialistas Soft — projeto experimental de navegador para Android e Windows. Utiliza Android System WebView e Qt WebEngine/Chromium. A compilação e testes reais são necessários antes da distribuição.
+PHC Especialistas Soft — navegador experimental 1.0.2-alpha.
+Android: System WebView, HTTPS obrigatório, cookies de terceiros bloqueados, limpeza de sessão em melhor esforço. Não é modo anônimo garantido. APK de debug para teste, não distribuição definitiva.
+Windows: Qt WebEngine/Chromium. Consulte Actions para compilar e baixar os artefatos. Não é VPN nem antivírus. 
