@@ -10,10 +10,10 @@ def resolve_input(value: str) -> str:
     if any(ord(c) < 32 or ord(c) == 127 for c in value):
         raise ValueError('Caracteres de controle não permitidos.')
     if re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:', value):
-        if re.match(r'^https?://', value, re.I):
+        if re.match(r'^https://', value, re.I):
             return validate_web_url(value)
         if not re.match(r'^[^\s/:]+:\d+(?:[/?#]|$)', value):
-            raise ValueError('Somente endereços HTTP e HTTPS são permitidos.')
+            raise ValueError('Somente endereços HTTPS são permitidos.')
     if not any(c.isspace() for c in value):
         if value.startswith('//'):
             return validate_web_url('https:' + value)
@@ -37,7 +37,7 @@ def validate_web_url(url: str) -> str:
     if any(c.isspace() or ord(c) < 32 for c in url) or '\\' in url:
         raise ValueError('Endereço inválido: espaços ou barras invertidas.')
     p = urlsplit(url)
-    if p.scheme.lower() not in ('http', 'https') or not p.hostname:
+    if p.scheme.lower() != 'https' or not p.hostname:
         raise ValueError('Endereço web inválido.')
     if p.username is not None or p.password is not None:
         raise ValueError('Endereço com credenciais embutidas não permitido.')
