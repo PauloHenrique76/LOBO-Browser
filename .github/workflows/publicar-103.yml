@@ -1,0 +1,48 @@
+name: Publicar LOBO Browser 1.0.3 Alpha
+on:
+  workflow_dispatch:
+  push:
+    branches: ['publish/1.0.3-alpha']
+    paths: ['.github/workflows/publicar-103.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v1.0.3-alpha
+    steps:
+      - name: Recuperar artefatos das compilacoes aprovadas
+        run: |
+          set -euo pipefail
+          mkdir -p arquivos
+          gh run download 47397932193 --repo "$GITHUB_REPOSITORY" --name LOBO-Browser-Android-APK-TESTE --dir android
+          gh run download 47397932133 --repo "$GITHUB_REPOSITORY" --name LOBO-Browser-Windows-portatil --dir windows
+          test -s android/app-debug.apk
+          unzip -tq android/app-debug.apk
+          test -s windows/LOBO-Browser.exe
+          mv android/app-debug.apk arquivos/LOBO-Browser-1.0.3-Alpha-Android.apk
+          (cd windows && zip -q -r ../arquivos/LOBO-Browser-1.0.3-Windows-Portatil.zip .)
+          unzip -tq arquivos/LOBO-Browser-1.0.3-Windows-Portatil.zip
+          (cd arquivos && sha256sum *.apk *.zip > SHA256SUMS.txt)
+      - name: Publicar pre-lancamento sem substituir versoes anteriores
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Versao existente; nao sera sobrescrita."
+            exit 1
+          fi
+          cat > notas.md <<'EOF'
+          LOBO Browser Private Security Edition 1.0.3 Alpha — PHC Especialistas Soft.
+          Versão experimental para testes. Android 8.0+ (APK com assinatura de depuração); Windows portátil (extraia todos os arquivos e abra LOBO-Browser.exe).
+          Compilações Android e Windows e análise automatizada de dependências Python concluídas. Auditoria independente, assinatura definitiva e validação em aparelhos reais ainda pendentes.
+          Não é VPN, não substitui antivírus nem garante anonimato. Evite dados bancários ou confidenciais durante testes; mantenha as proteções do sistema ativadas.
+          A revisão de licenças de redistribuição dos componentes de terceiros do Windows ainda não foi concluída. Qt/PySide6, Chromium e Python mantêm suas respectivas licenças; não se declara certificação ou autorização de terceiros.
+          Código-fonte: https://github.com/PauloHenrique76/LOBO-Browser
+          SHA256SUMS.txt contém hashes dos arquivos publicados.
+          EOF
+          gh release create "$TAG" arquivos/* --repo "$GITHUB_REPOSITORY" --target 14df8dcef4403d7a59be83400e019261166f894e --title "LOBO Browser 1.0.3 Alpha - Android e Windows" --notes-file notas.md --prerelease
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets,isPrerelease
