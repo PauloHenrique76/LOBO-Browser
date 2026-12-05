@@ -1,0 +1,37 @@
+name: Publicar Windows 2.2 corrigido para testes
+on:
+  push:
+    branches: ['fix/2.2-remove-public-portal']
+    paths: ['.github/workflows/publicar-windows-corrigido.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    if: github.ref == 'refs/heads/fix/2.2-remove-public-portal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: 910b85c574bdbef144c4088194a31e91f72d1c60
+      TAG: v2.2-alpha-windows-corrigido
+    steps:
+      - name: Verificar compilacao original e baixar pacote
+        run: |
+          set -euo pipefail
+          gh run view 47537534430 --repo "$GITHUB_REPOSITORY" --json headSha,conclusion | jq -e --arg sha "$SOURCE" '.headSha == $sha and .conclusion == "success"'
+          mkdir pacote
+          gh run download 47537534430 --repo "$GITHUB_REPOSITORY" --name LOBO-Browser-Windows-portatil --dir pacote
+          test -s pacote/LOBO-Browser.exe
+          test -s pacote/BUILD-VERIFICATION.json
+          python -c 'import json,hashlib,pathlib; p=pathlib.Path("pacote"); r=json.loads((p/"BUILD-VERIFICATION.json").read_text(encoding="utf-8-sig")); assert hashlib.sha256((p/"LOBO-Browser.exe").read_bytes()).hexdigest().lower()==r["sha256"].lower()'
+          (cd pacote && zip -q -r ../LOBO-Browser-2.2-Windows-corrigido.zip .)
+          unzip -tq LOBO-Browser-2.2-Windows-corrigido.zip
+          sha256sum LOBO-Browser-2.2-Windows-corrigido.zip > SHA256SUMS.txt
+      - name: Disponibilizar pacote de teste sem substituir versoes
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          gh release create "$TAG" LOBO-Browser-2.2-Windows-corrigido.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --title "LOBO Browser 2.2 Alpha - Windows corrigido" --prerelease --notes "Versao experimental de Paulo Henrique Cardoso / PHC Especialistas Soft. Removido o redirecionamento do Update Center ao repositorio. Pesquisa externa permanece DuckDuckGo. Executavel sem assinatura Authenticode definitiva; revisao de licencas de redistribuicao e testes fisicos pendentes. Mantenha as protecoes do Windows ativas e nao use dados confidenciais durante testes. Extraia todo o ZIP antes de abrir LOBO-Browser.exe."
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets
