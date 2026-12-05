@@ -25,10 +25,11 @@ QMenu { background: #192921; color: white; } QMenu::item:selected { background: 
 '''
 class PrivatePage(QWebEnginePage):
     def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
-        # Block HTTP even after redirects or frame navigation.
-        if url.scheme().lower() == 'http':
+        # Apply the same scheme policy to main pages and frames.
+        scheme = url.scheme().lower()
+        if scheme not in ('https', 'about', 'blob', 'data'):
             return False
-        if is_main_frame and url.scheme().lower() not in ('https', 'about', 'blob', 'data'):
+        if scheme == 'https' and (not url.host() or url.userInfo()):
             return False
         return super().acceptNavigationRequest(url, navigation_type, is_main_frame)
 class WebTab(QWebEngineView):
@@ -41,6 +42,7 @@ class WebTab(QWebEngineView):
         page.permissionRequested.connect(window.request_permission)
         settings = page.settings()
         A = QWebEngineSettings.WebAttribute
+        settings.setUnknownUrlSchemePolicy(QWebEngineSettings.UnknownUrlSchemePolicy.DisallowUnknownUrlSchemes)
         settings.setAttribute(A.LocalContentCanAccessRemoteUrls, False)
         settings.setAttribute(A.LocalContentCanAccessFileUrls, False)
         settings.setAttribute(A.JavascriptCanAccessClipboard, False)
