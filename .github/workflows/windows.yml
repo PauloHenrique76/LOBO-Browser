@@ -27,6 +27,22 @@ jobs:
         run: |
           $p = Start-Process -FilePath .\dist\LOBO-Browser\LOBO-Browser.exe -ArgumentList '--smoke-test' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Teste gráfico falhou: $($p.ExitCode)" }
+      - name: Registrar assinatura Authenticode e integridade Windows
+        shell: pwsh
+        run: |
+          $exe = Get-Item .\dist\LOBO-Browser\LOBO-Browser.exe
+          $sig = Get-AuthenticodeSignature -FilePath $exe.FullName
+          $hash = Get-FileHash -Algorithm SHA256 -Path $exe.FullName
+          $report = [ordered]@{
+            file = $exe.Name
+            signatureStatus = $sig.Status.ToString()
+            signatureMessage = $sig.StatusMessage
+            signerThumbprint = if ($sig.SignerCertificate) { $sig.SignerCertificate.Thumbprint } else { $null }
+            sha256 = $hash.Hash
+          }
+          $report | ConvertTo-Json | Set-Content -Encoding utf8 .\dist\LOBO-Browser\BUILD-VERIFICATION.json
+          $report | ConvertTo-Json
+          if ($sig.Status -ne 'Valid') { Write-Warning 'Executavel experimental: assinatura Authenticode valida nao comprovada.' }
       - uses: actions/upload-artifact@v4
         with:
           name: LOBO-Browser-Windows-portatil

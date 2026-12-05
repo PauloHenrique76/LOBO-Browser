@@ -1,0 +1,102 @@
+name: Verificar assinatura Android e preparar APK release
+on:
+  push:
+    branches: ['security/1.0.4-signing']
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-signing.yml'
+  workflow_dispatch:
+    inputs:
+      release_signing:
+        description: 'Gerar APK release usando chave privada do proprietario'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  verify-debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - run: gradle --no-daemon :app:lintDebug :app:assembleDebug
+      - name: Validar assinatura de teste e calcular SHA-256
+        run: |
+          set -euo pipefail
+          mkdir -p verified-debug
+          cp app/build/outputs/apk/debug/app-debug.apk verified-debug/LOBO-Browser-TESTE.apk
+          cd verified-debug
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs LOBO-Browser-TESTE.apk | tee certificate.txt
+          sha256sum LOBO-Browser-TESTE.apk | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LOBO-Android-debug-verificado
+          path: android/verified-debug/
+          if-no-files-found: error
+  sign-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_signing && github.ref == 'refs/heads/security/1.0.4-signing'
+    needs: verify-debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - run: gradle --no-daemon :app:lintRelease :app:assembleRelease
+      - name: Assinar e conferir certificado do proprietario
+        env:
+          KS_BASE64: ${{ secrets.LOBO_ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.LOBO_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.LOBO_ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.LOBO_ANDROID_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ secrets.LOBO_ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KS_BASE64:?Keystore ausente}" "${KS_PASS:?Senha ausente}" "${KEY_ALIAS:?Alias ausente}" "${KEY_PASS:?Senha da chave ausente}" "${EXPECTED_CERT:?Fingerprint esperado ausente}"
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KS_BASE64" | base64 -d > "$key"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p signed
+          "$bt/zipalign" -f -v 4 app/build/outputs/apk/release/app-release-unsigned.apk signed/aligned.apk
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out signed/LOBO-Browser-release.apk signed/aligned.apk
+          "$bt/zipalign" -c -v 4 signed/LOBO-Browser-release.apk
+          "$bt/apksigner" verify --verbose --print-certs signed/LOBO-Browser-release.apk > signed/certificate.txt
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signed/certificate.txt | tr '[:upper:]' '[:lower:]')"
+          expected="$(printf '%s' "$EXPECTED_CERT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          test "${#expected}" -eq 64 && test "$actual" = "$expected"
+          rm -f signed/aligned.apk
+          cd signed
+          sha256sum LOBO-Browser-release.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LOBO-Android-release-assinado-nao-publicado
+          path: android/signed/
+          if-no-files-found: error

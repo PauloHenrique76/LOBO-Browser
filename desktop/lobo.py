@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
 from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from navigation import resolve_input
-VERSION = '1.0.2-alpha'
+VERSION = '1.0.3-alpha'
 HOME = 'https://duckduckgo.com/'
 STYLE = '''
 QMainWindow, QWidget { background: #101815; color: #e0f0e7; font-size: 14px; }
@@ -25,7 +25,11 @@ QMenu { background: #192921; color: white; } QMenu::item:selected { background: 
 '''
 class PrivatePage(QWebEnginePage):
     def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
-        if is_main_frame and url.scheme().lower() not in ('http', 'https', 'about', 'blob', 'data'):
+        # Apply the same scheme policy to main pages and frames.
+        scheme = url.scheme().lower()
+        if scheme not in ('https', 'about', 'blob', 'data'):
+            return False
+        if scheme == 'https' and (not url.host() or url.userInfo()):
             return False
         return super().acceptNavigationRequest(url, navigation_type, is_main_frame)
 class WebTab(QWebEngineView):
@@ -38,6 +42,7 @@ class WebTab(QWebEngineView):
         page.permissionRequested.connect(window.request_permission)
         settings = page.settings()
         A = QWebEngineSettings.WebAttribute
+        settings.setUnknownUrlSchemePolicy(QWebEngineSettings.UnknownUrlSchemePolicy.DisallowUnknownUrlSchemes)
         settings.setAttribute(A.LocalContentCanAccessRemoteUrls, False)
         settings.setAttribute(A.LocalContentCanAccessFileUrls, False)
         settings.setAttribute(A.JavascriptCanAccessClipboard, False)
