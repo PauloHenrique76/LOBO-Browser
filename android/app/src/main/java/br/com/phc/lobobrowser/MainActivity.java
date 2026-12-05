@@ -22,7 +22,9 @@ public class MainActivity extends Activity {
     private LinearLayout root;
     private EditText address;
     private TextView status;
-    private static final String HOME = "https://duckduckgo.com/";
+    private static final String SEARCH = "https://duckduckgo.com/";
+    private LinearLayout home;
+    private volatile boolean blockAds = true;
     private boolean closing = false, clearing = false, resetHistory = false, mainFrameFailed = false;
     private LinearLayout toolbar;
     @Override public void onCreate(Bundle state) {
@@ -35,18 +37,30 @@ public class MainActivity extends Activity {
         TextView brand = new TextView(this); brand.setText("LOBO BROWSER  •  PHC Especialistas Soft"); brand.setTextColor(GREEN); brand.setTextSize(16); brand.setPadding(12,12,12,6); root.addView(brand);
         address = new EditText(this); address.setSingleLine(); address.setTextColor(Color.WHITE); address.setHintTextColor(0xffb6c9bf); address.setHint("Pesquisar ou digitar endereço HTTPS"); address.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING); address.setSaveEnabled(false); root.addView(address);
         LinearLayout bar = new LinearLayout(this); toolbar = bar; root.addView(bar);
-        addButton(bar,"←",()->{if(web.canGoBack())web.goBack();}); addButton(bar,"→",()->{if(web.canGoForward())web.goForward();}); addButton(bar,"↻",()->web.reload()); addButton(bar,"Início",()->web.loadUrl(HOME)); addButton(bar,"Limpar",()->new AlertDialog.Builder(this).setTitle("Limpar sessão?").setMessage("Fecha a página e solicita a limpeza de cookies e dados de sites deste aplicativo.").setNegativeButton("Cancelar",null).setPositiveButton("Limpar",(d,w)->clearSession(false)).show());
+        addButton(bar,"←",()->{if(web.canGoBack())web.goBack();}); addButton(bar,"→",()->{if(web.canGoForward())web.goForward();}); addButton(bar,"↻",()->web.reload()); addButton(bar,"Início",()->clearSession(false)); addButton(bar,"Ads",()->{blockAds=!blockAds;status.setText(blockAds?"Filtro de anúncios ligado":"Filtro de anúncios desligado");if(web.getVisibility()==View.VISIBLE)web.reload();}); addButton(bar,"Limpar",()->new AlertDialog.Builder(this).setTitle("Limpar sessão?").setMessage("Fecha a página e solicita a limpeza de cookies e dados de sites deste aplicativo.").setNegativeButton("Cancelar",null).setPositiveButton("Limpar",(d,w)->clearSession(false)).show());
         status = new TextView(this); status.setTextColor(GREEN); status.setPadding(12,4,12,4); status.setText("HTTPS obrigatório • sessão temporária experimental"); root.addView(status);
+        home = new LinearLayout(this); home.setOrientation(LinearLayout.VERTICAL); home.setGravity(android.view.Gravity.CENTER); home.setPadding(24,12,24,12);
+        ImageView logo = new ImageView(this); logo.setImageResource(br.com.phc.lobobrowser.R.drawable.lobo); int logoSize=(int)(112*getResources().getDisplayMetrics().density); home.addView(logo,new LinearLayout.LayoutParams(logoSize,logoSize));
+        TextView title = new TextView(this); title.setText("LOBO BROWSER 2.1"); title.setTextColor(GREEN); title.setTextSize(24); title.setGravity(android.view.Gravity.CENTER); home.addView(title);
+        TextClock clock = new TextClock(this); clock.setFormat12Hour("HH:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextColor(GREEN); clock.setTextSize(28); home.addView(clock);
+        TextView info = new TextView(this); info.setText("Página inicial local • sem anúncios\nPesquise na barra acima e pressione Ir.\nFiltro de anúncios e rastreadores experimental.\nInício / Limpar encerra a sessão local.\n\nPaulo Henrique Cardoso\nPHC Especialistas Soft"); info.setTextColor(0xffdceee3); info.setGravity(android.view.Gravity.CENTER); info.setTextSize(14); home.addView(info);
+        Button search = new Button(this); search.setText("Pesquisar / acessar site"); search.setOnClickListener(v->{address.requestFocus();((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);}); home.addView(search);
+        root.addView(home,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         address.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_GO){navigate();return true;}return false;});
         clearSession(false);
     }
     private void createWebView(){
-        web = new WebView(this); web.setSaveEnabled(false); root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        web = new WebView(this); web.setSaveEnabled(false); web.setVisibility(View.GONE); root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setAllowFileAccessFromFileURLs(false); s.setAllowUniversalAccessFromFileURLs(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); s.setCacheMode(WebSettings.LOAD_NO_CACHE); s.setSaveFormData(false); s.setSupportMultipleWindows(false); s.setJavaScriptCanOpenWindowsAutomatically(false); s.setSafeBrowsingEnabled(true); s.setMediaPlaybackRequiresUserGesture(true);
         CookieManager cookies=CookieManager.getInstance(); cookies.setAcceptCookie(true); cookies.setAcceptThirdPartyCookies(web,false);
         web.setWebViewClient(new WebViewClient(){
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
+                if(blockAds && !r.isForMainFrame() && AdFilter.isBlocked(r.getUrl().getHost()))
+                    return new WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
+                return null;
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){
                 Uri target=r.getUrl();
                 if(!"https".equalsIgnoreCase(target.getScheme()) || target.getHost()==null || target.getUserInfo()!=null){
@@ -81,9 +95,9 @@ public class MainActivity extends Activity {
         if(lower.startsWith("https://")){dest=t;}
         else if(lower.contains("://")||lower.matches("^(javascript|data|file|intent|content|about):.*")){status.setText("Esquema não permitido");return;}
         else if(!t.matches(".*\\s.*") && t.contains(".")){dest="https://"+t;}
-        else {dest=HOME+"?q="+Uri.encode(t);}
+        else {dest=SEARCH+"?q="+Uri.encode(t);}
         try{URI u=new URI(dest);if(u.getHost()==null||u.getUserInfo()!=null||!"https".equalsIgnoreCase(u.getScheme()))throw new Exception();}catch(Exception e){status.setText("Endereço inválido");return;}
-        ((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);web.loadUrl(dest);
+        ((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(address.getWindowToken(),0);home.setVisibility(View.GONE);web.setVisibility(View.VISIBLE);web.loadUrl(dest);
     }
     private void clearSession(boolean exit){
         if(clearing || closing)return;
@@ -97,10 +111,10 @@ public class MainActivity extends Activity {
             CookieManager.getInstance().flush();
             if(isFinishing() || isDestroyed())return;
             if(exit){finish();return;}
-            createWebView(); clearing=false;resetHistory=true;address.setEnabled(true);web.loadUrl(HOME);
+            createWebView(); clearing=false;resetHistory=true;address.setEnabled(true);home.setVisibility(View.VISIBLE);status.setText("Início local • sessão temporária • filtro "+(blockAds?"ligado":"desligado"));
         });
     }
-    @Override public void onBackPressed(){if(clearing || closing)return;if(web.canGoBack())web.goBack();else new AlertDialog.Builder(this).setTitle("Sair e limpar sessão?").setNegativeButton("Cancelar",null).setPositiveButton("Sair",(d,w)->{clearSession(true);}).show();}
+    @Override public void onBackPressed(){if(clearing || closing)return;if(web.getVisibility()==View.VISIBLE){if(web.canGoBack())web.goBack();else clearSession(false);return;}new AlertDialog.Builder(this).setTitle("Sair e limpar sessão?").setNegativeButton("Cancelar",null).setPositiveButton("Sair",(d,w)->{clearSession(true);}).show();}
     private void destroyWebView(){
         if(web==null)return;
         WebView old=web; web=null;

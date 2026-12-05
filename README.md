@@ -11,3 +11,6 @@ O fluxo android-signing.yml verifica a assinatura de teste com apksigner e gera 
 
 ## LOBO Browser 2.0 Alpha — 05/12/2026
 Criador: Paulo Henrique Cardoso — PHC Especialistas Soft. Pré-lançamento em atualização. Não é versão estável, certificada ou auditada de forma independente. A publicação automatizada exige builds Android e Windows e revisão Python aprovados no mesmo commit.
+
+## 2.1 Alpha — início local e privacidade
+Página inicial sem rede, anúncios ou scripts externos; pesquisa externa somente ao digitar. Filtro local de domínios conhecidos de publicidade e rastreamento em subrecursos, ligado por padrão, com opção de desligar para compatibilidade. Não bloqueia todos os anúncios (incluindo conteúdo patrocinado servido pelo próprio site) nem todo rastreamento; requisições por service workers Android podem escapar do filtro. Android limpa sessão em melhor esforço ao voltar ao início, limpar, sair normalmente e iniciar; Windows usa perfil em memória e permite reiniciar a sessão. Não garante anonimato, apagamento forense ou limpeza de registros externos. Downloads explícitos no Windows permanecem no disco. Assinaturas definitivas, auditoria independente e testes reais ainda pendentes.
