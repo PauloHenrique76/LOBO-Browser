@@ -37,8 +37,16 @@ jobs:
       - name: Validar assinatura de teste e calcular SHA-256
         run: |
           set -euo pipefail
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
-          sha256sum app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p verified-debug
+          cp app/build/outputs/apk/debug/app-debug.apk verified-debug/LOBO-Browser-TESTE.apk
+          cd verified-debug
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs LOBO-Browser-TESTE.apk | tee certificate.txt
+          sha256sum LOBO-Browser-TESTE.apk | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LOBO-Android-debug-verificado
+          path: android/verified-debug/
+          if-no-files-found: error
   sign-release:
     if: github.event_name == 'workflow_dispatch' && inputs.release_signing && github.ref == 'refs/heads/security/1.0.4-signing'
     needs: verify-debug
