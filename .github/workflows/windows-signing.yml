@@ -1,0 +1,82 @@
+name: LOBO 2.0 - assinatura Windows
+on:
+  push:
+    branches: ['security/2.0-signing']
+    paths: ['.github/workflows/windows-signing.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate-config:
+    runs-on: windows-latest
+    steps:
+      - name: Conferir disponibilidade da configuracao sem revelar credenciais
+        env:
+          PFX: ${{ secrets.LOBO_WINDOWS_PFX_BASE64 }}
+          PFX_PASS: ${{ secrets.LOBO_WINDOWS_PFX_PASSWORD }}
+          EXPECTED: ${{ secrets.LOBO_WINDOWS_CERT_SHA256 }}
+        shell: pwsh
+        run: |
+          if (!$env:PFX -or !$env:PFX_PASS -or !$env:EXPECTED) {
+            Write-Warning 'Certificado Windows ou configuracao privada ausente. Assinatura definitiva nao realizada.'
+          } else {
+            Write-Host 'Configuracao privada presente; validar certificado no job de assinatura.'
+          }
+  sign:
+    if: github.ref == 'refs/heads/security/2.0-signing' && vars.LOBO_ENABLE_WINDOWS_RELEASE_SIGNING == 'true'
+    needs: validate-config
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-build.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name LOBO-Browser lobo.py
+      - name: Assinar executavel com certificado do proprietario e verificar
+        env:
+          PFX: ${{ secrets.LOBO_WINDOWS_PFX_BASE64 }}
+          PFX_PASS: ${{ secrets.LOBO_WINDOWS_PFX_PASSWORD }}
+          EXPECTED: ${{ secrets.LOBO_WINDOWS_CERT_SHA256 }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!$env:PFX -or !$env:PFX_PASS -or !$env:EXPECTED) { throw 'Configuracao privada obrigatoria ausente' }
+          $pfxPath = Join-Path $env:RUNNER_TEMP ('lobo-' + [guid]::NewGuid() + '.pfx')
+          $cert = $null
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:PFX))
+            $password = ConvertTo-SecureString $env:PFX_PASS -AsPlainText -Force
+            $expected = ($env:EXPECTED -replace '[:\s]', '').ToUpperInvariant()
+            $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $password |
+              Where-Object { $_.HasPrivateKey -and $_.GetCertHashString([System.Security.Cryptography.HashAlgorithmName]::SHA256) -eq $expected } |
+              Select-Object -First 1
+            if (!$cert -or $expected -notmatch '^[A-F0-9]{64}$') { throw 'Certificado nao corresponde ao fingerprint esperado' }
+            $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            if (!$tool) { throw 'SignTool nao encontrado' }
+            $exe = (Resolve-Path .\dist\LOBO-Browser\LOBO-Browser.exe).Path
+            & $tool.FullName sign /sha1 $cert.Thumbprint /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exe
+            if ($LASTEXITCODE -ne 0) { throw 'Falha de assinatura' }
+            & $tool.FullName verify /pa /all /v $exe
+            if ($LASTEXITCODE -ne 0) { throw 'Falha na verificacao Authenticode' }
+            $sig = Get-AuthenticodeSignature $exe
+            if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw 'Assinatura ou carimbo nao validado' }
+            $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw 'Teste grafico falhou' }
+            [ordered]@{ signatureStatus = $sig.Status.ToString(); signerSha256 = $expected; sha256 = (Get-FileHash $exe -Algorithm SHA256).Hash } | ConvertTo-Json | Set-Content .\dist\LOBO-Browser\BUILD-VERIFICATION.json
+            Copy-Item ..\LICENSE .\dist\LOBO-Browser\LICENSE-LOBO.txt
+            Compress-Archive -Path .\dist\LOBO-Browser\* -DestinationPath .\LOBO-Browser-2.0-Windows-assinado.zip
+          } finally {
+            if (Test-Path $pfxPath) { Remove-Item $pfxPath -Force }
+            if ($cert) { Remove-Item ("Cert:\CurrentUser\My\" + $cert.Thumbprint) -ErrorAction SilentlyContinue }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LOBO-Windows-2.0-assinado-nao-publicado
+          path: desktop/LOBO-Browser-2.0-Windows-assinado.zip
+          if-no-files-found: error
