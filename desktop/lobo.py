@@ -12,7 +12,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from navigation import resolve_input
 from adfilter import is_blocked
 from homepage import HOME_HTML
-from update_center import API as UPDATE_API, PORTAL as UPDATE_PORTAL, newer_release
+from update_center import API as UPDATE_API, newer_release
 VERSION = '2.2-alpha'
 HOME = 'lobo-home'
 STYLE = '''
@@ -286,9 +286,8 @@ class Browser(QMainWindow):
         finally:
             reply.deleteLater()
         message = ('Nova versão encontrada: '+tag) if tag else 'Nenhuma versão mais recente encontrada.'
-        message += '\n\nO portal permite consultar os arquivos. Não há instalação automática. Use somente pacotes com assinatura permanente verificada.'
-        if QMessageBox.question(self, 'PHC Update Center', message+'\nAbrir o portal oficial?', QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
-            QDesktopServices.openUrl(QUrl(UPDATE_PORTAL))
+        message += '\n\nInstalação automática desativada. Aguarde a distribuição oficial de pacotes assinados.'
+        QMessageBox.information(self, 'PHC Update Center', message)
     def about(self):
         QMessageBox.information(self, 'Sobre', f'LOBO Browser {VERSION}\nProjeto PHC Especialistas Soft\nMotor Qt WebEngine / Chromium\nPerfil privado em memória. Não é VPN, antivírus ou garantia de anonimato.')
     def closeEvent(self, event):
