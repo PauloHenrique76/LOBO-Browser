@@ -2,15 +2,17 @@
 import sys
 import os
 from pathlib import Path
-from PySide6.QtCore import Qt, QUrl, QTimer
+from PySide6.QtCore import Qt, QUrl, QTimer, QTime
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QToolBar, QLineEdit, QTabWidget, QLabel, QMessageBox, QFileDialog, QProgressBar)
-from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineSettings
+from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineSettings, QWebEngineUrlRequestInterceptor, QWebEngineUrlRequestInfo
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from navigation import resolve_input
-VERSION = '2.0-alpha'
-HOME = 'https://duckduckgo.com/'
+from adfilter import is_blocked
+from homepage import HOME_HTML
+VERSION = '2.1-alpha'
+HOME = 'lobo-home'
 STYLE = '''
 QMainWindow, QWidget { background: #101815; color: #e0f0e7; font-size: 14px; }
 QToolBar { background: #16241e; border: 0; spacing: 6px; padding: 7px; }
@@ -23,6 +25,13 @@ QTabWidget::pane { border: 0; } QStatusBar { background: #14211a; }
 QProgressBar { background: #23342a; border: 0; height: 3px; } QProgressBar::chunk { background: #4be18b; }
 QMenu { background: #192921; color: white; } QMenu::item:selected { background: #315e46; }
 '''
+class AdInterceptor(QWebEngineUrlRequestInterceptor):
+    def __init__(self, profile):
+        super().__init__(profile)
+        self.enabled = True
+    def interceptRequest(self, info):
+        if self.enabled and info.resourceType() != QWebEngineUrlRequestInfo.ResourceType.ResourceTypeMainFrame and is_blocked(info.requestUrl().host()):
+            info.block(True)
 class PrivatePage(QWebEnginePage):
     def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
         # Apply the same scheme policy to main pages and frames.
@@ -77,6 +86,8 @@ class Browser(QMainWindow):
         self.block_third_party = True
         self.cookie_filter = lambda request: not (self.block_third_party and request.thirdParty)
         self.profile.cookieStore().setCookieFilter(self.cookie_filter)
+        self.interceptor = AdInterceptor(self.profile)
+        self.profile.setUrlRequestInterceptor(self.interceptor)
         self.downloads = {}
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
@@ -93,6 +104,8 @@ class Browser(QMainWindow):
         self.bar = QToolBar('Navegação'); self.bar.setMovable(False); self.addToolBar(self.bar)
         brand = QLabel('  LOBO  '); brand.setStyleSheet('color:#64ee9c;font-weight:bold;font-size:20px;')
         self.bar.addWidget(brand)
+        clock = QLabel(); self.bar.addWidget(clock)
+        self.clock_timer = QTimer(self); self.clock_timer.timeout.connect(lambda: clock.setText(QTime.currentTime().toString('HH:mm'))); self.clock_timer.start(1000); clock.setText(QTime.currentTime().toString('HH:mm'))
         self.back = self.action('←', lambda: self.current_call('back'), 'Alt+Left', 'Voltar')
         self.forward = self.action('→', lambda: self.current_call('forward'), 'Alt+Right', 'Avançar')
         self.action('↻', lambda: self.current_call('reload'), 'Ctrl+R', 'Recarregar')
@@ -110,7 +123,10 @@ class Browser(QMainWindow):
         self.cookies_action = QAction('Bloquear cookies de terceiros', self, checkable=True)
         self.cookies_action.setChecked(True); self.cookies_action.toggled.connect(self.set_cookie_policy)
         menu.addAction(self.cookies_action)
-        for title, callback in [('Limpar cookies da sessão', self.clear_cookies), ('Salvar página em PDF', self.save_pdf),
+        self.ads_action = QAction('Bloquear anúncios e rastreadores', self, checkable=True)
+        self.ads_action.setChecked(True); self.ads_action.toggled.connect(self.set_ads_policy)
+        menu.addAction(self.ads_action)
+        for title, callback in [('Encerrar e limpar sessão', self.clear_session), ('Limpar cookies da sessão', self.clear_cookies), ('Salvar página em PDF', self.save_pdf),
                                 ('Zoom +', lambda: self.zoom(.1)), ('Zoom −', lambda: self.zoom(-.1)),
                                 ('Zoom padrão', lambda: self.zoom(0)), ('Sobre o LOBO', self.about)]:
             act = QAction(title, self); act.triggered.connect(callback); menu.addAction(act)
@@ -129,7 +145,8 @@ class Browser(QMainWindow):
     def new_tab(self, url=None, activate=True):
         view = WebTab(self); index = self.tabs.addTab(view, 'Nova aba')
         if activate: self.tabs.setCurrentIndex(index)
-        if url: view.setUrl(QUrl(url))
+        if url == HOME: view.setHtml(HOME_HTML)
+        elif url: view.setUrl(QUrl(url))
         return view
     def close_tab(self, index):
         view = self.tabs.widget(index)
@@ -144,7 +161,9 @@ class Browser(QMainWindow):
             if url: self.navigate(url)
         except ValueError as error: QMessageBox.warning(self, 'Endereço inválido', str(error))
     def navigate(self, url):
-        if self.current(): self.current().setUrl(QUrl(url))
+        if self.current():
+            if url == HOME: self.current().setHtml(HOME_HTML)
+            else: self.current().setUrl(QUrl(url))
     def update_title(self, view, title):
         i = self.tabs.indexOf(view)
         if i >= 0: self.tabs.setTabText(i, (title or 'Nova aba')[:35]); self.tabs.setTabToolTip(i, title)
@@ -156,7 +175,7 @@ class Browser(QMainWindow):
     def refresh(self, *_):
         view = self.current()
         if not view or not hasattr(self, 'address'): return
-        url = view.url(); self.address.setText(url.toString())
+        url = view.url(); self.address.setText('' if url.scheme() == 'data' else url.toString())
         scheme = url.scheme().lower()
         self.security.setText('  HTTPS  ' if scheme == 'https' else '  HTTP !  ' if scheme == 'http' else '  Privado  ')
         self.security.setStyleSheet('color:#f4be63;' if scheme == 'http' else 'color:#64ee9c;')
@@ -178,6 +197,29 @@ class Browser(QMainWindow):
     def set_cookie_policy(self, enabled):
         self.block_third_party = enabled
         self.statusBar().showMessage('Política alterada. Recarregue a página; cookies já existentes não são apagados.', 6000)
+    def set_ads_policy(self, enabled):
+        self.interceptor.enabled = enabled
+        self.statusBar().showMessage('Filtro de anúncios alterado; recarregue a página.', 5000)
+    def clear_session(self):
+        if QMessageBox.question(self, 'Encerrar sessão', 'Fechar todas as abas e iniciar uma nova sessão privada? Downloads em andamento serão cancelados.', QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        for request in list(self.downloads.values()): request.cancel()
+        old_profile = self.profile
+        while self.tabs.count():
+            view = self.tabs.widget(0); self.tabs.removeTab(0); view.stop(); view.deleteLater()
+        old_profile.cookieStore().deleteAllCookies(); old_profile.clearHttpCache()
+        self.profile = QWebEngineProfile(self)
+        self.profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.MemoryHttpCache)
+        self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.NoPersistentCookies)
+        self.profile.setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.StoreInMemory)
+        self.profile.cookieStore().setCookieFilter(self.cookie_filter)
+        self.profile.downloadRequested.connect(self.download)
+        self.interceptor = AdInterceptor(self.profile)
+        self.interceptor.enabled = self.ads_action.isChecked()
+        self.profile.setUrlRequestInterceptor(self.interceptor)
+        self.new_tab(HOME)
+        QTimer.singleShot(0, old_profile.deleteLater)
+        self.statusBar().showMessage('Nova sessão privada iniciada.', 5000)
     def clear_cookies(self):
         self.profile.cookieStore().deleteAllCookies(); self.profile.clearHttpCache()
         self.statusBar().showMessage('Limpeza de cookies e cache solicitada. Feche o navegador para encerrar toda a sessão.', 7000)
