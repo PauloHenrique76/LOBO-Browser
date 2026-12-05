@@ -1,0 +1,132 @@
+name: LOBO Browser 2.0 Alpha - compilar e publicar
+on:
+  push:
+    branches: ['publish/2.0-alpha']
+    paths: ['.github/workflows/publicar-20.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Compilar e verificar APK
+        working-directory: android
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:lintDebug :app:assembleDebug
+          mkdir -p verified
+          cp app/build/outputs/apk/debug/app-debug.apk verified/LOBO-Browser-2.0-Alpha-Android.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs verified/LOBO-Browser-2.0-Alpha-Android.apk | tee verified/Android-certificate.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging verified/LOBO-Browser-2.0-Alpha-Android.apk | grep "versionName='2.0-alpha'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lobo20-android
+          path: android/verified/
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-build.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name LOBO-Browser lobo.py
+      - name: Teste grafico e relatorio de assinatura
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $p = Start-Process -FilePath .\dist\LOBO-Browser\LOBO-Browser.exe -ArgumentList '--smoke-test' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Teste grafico falhou: $($p.ExitCode)" }
+          $exe = Get-Item .\dist\LOBO-Browser\LOBO-Browser.exe
+          $sig = Get-AuthenticodeSignature -FilePath $exe.FullName
+          $hash = Get-FileHash -Algorithm SHA256 -Path $exe.FullName
+          [ordered]@{ version = '2.0-alpha'; signatureStatus = $sig.Status.ToString(); sha256 = $hash.Hash } | ConvertTo-Json | Set-Content -Encoding utf8 .\dist\LOBO-Browser\BUILD-VERIFICATION.json
+          Copy-Item ..\LICENSE .\dist\LOBO-Browser\LICENSE-LOBO.txt
+          python -m pip freeze | Set-Content -Encoding utf8 .\dist\LOBO-Browser\BUILD-DEPENDENCIES.txt
+          @'
+          Qt/PySide6, Chromium and Python retain their respective licenses.
+          https://www.qt.io/licensing/
+          https://doc.qt.io/qt-6/qtwebengine-licensing.html
+          https://docs.python.org/3/license.html
+          LOBO Browser is an experimental build. Redistribution license review is not complete.
+          '@ | Set-Content -Encoding utf8 .\dist\LOBO-Browser\THIRD-PARTY-NOTICE.txt
+          Compress-Archive -Path .\dist\LOBO-Browser\* -DestinationPath .\LOBO-Browser-2.0-Alpha-Windows-Portatil.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lobo20-windows
+          path: desktop/LOBO-Browser-2.0-Alpha-Windows-Portatil.zip
+          if-no-files-found: error
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pip-audit
+      - run: python -m pip_audit -r desktop/requirements-build.txt
+      - run: python -m unittest discover -s tests -v
+        working-directory: desktop
+  publish:
+    if: github.ref == 'refs/heads/publish/2.0-alpha'
+    needs: [android, windows, audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v2.0-alpha
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lobo20-android
+          path: arquivos
+      - uses: actions/download-artifact@v4
+        with:
+          name: lobo20-windows
+          path: arquivos
+      - name: Conferir arquivos e publicar versao experimental
+        run: |
+          set -euo pipefail
+          test -s arquivos/LOBO-Browser-2.0-Alpha-Android.apk
+          test -s arquivos/LOBO-Browser-2.0-Alpha-Windows-Portatil.zip
+          unzip -tq arquivos/LOBO-Browser-2.0-Alpha-Android.apk
+          unzip -tq arquivos/LOBO-Browser-2.0-Alpha-Windows-Portatil.zip
+          (cd arquivos && sha256sum *.apk *.zip > SHA256SUMS.txt)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Versao existente; nao sera sobrescrita."
+            exit 1
+          fi
+          cat > notas.md <<'EOF'
+          LOBO Browser 2.0 Alpha — Paulo Henrique Cardoso / PHC Especialistas Soft.
+          Pré-lançamento em atualização, destinado exclusivamente a testes.
+          Android 8.0+: APK com assinatura de depuração verificada; não é assinatura definitiva do proprietário. Uma chave diferente pode impedir atualização sobre a instalação anterior.
+          Windows: extraia o ZIP completo e abra LOBO-Browser.exe. Assinatura Authenticode definitiva não comprovada; revisão de licenças de terceiros pendente.
+          Compilação, análise estática Android, teste gráfico Windows e auditoria automatizada de dependências Python aprovadas no mesmo commit. Não equivalem a auditoria independente ou validação em aparelhos reais.
+          Não use para operações bancárias ou dados confidenciais durante os testes. Mantenha Play Protect e demais proteções do sistema ativos.
+          SHA256SUMS.txt permite conferir a integridade dos arquivos.
+          EOF
+          gh release create "$TAG" arquivos/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "LOBO Browser 2.0 Alpha - Android e Windows" --notes-file notas.md --prerelease
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets,isPrerelease
