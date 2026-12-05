@@ -56,7 +56,11 @@ public class MainActivity extends Activity {
                 return false;
             }
             @Override public void onSafeBrowsingHit(WebView v,WebResourceRequest r,int threatType,SafeBrowsingResponse response){
-                response.backToSafety(true);
+                if(android.os.Build.VERSION.SDK_INT >= 27){
+                    response.backToSafety(true);
+                }else{
+                    v.stopLoading();
+                }
                 if(r.isForMainFrame()){mainFrameFailed=true;status.setText("Página bloqueada pelo Safe Browsing");}
             }
             @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();mainFrameFailed=true;status.setText("Conexão bloqueada: certificado inválido");}
