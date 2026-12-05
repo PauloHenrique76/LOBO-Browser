@@ -1,0 +1,84 @@
+name: Publicar LOBO Browser 2.2 Alpha
+on:
+  push:
+    branches: ['updates/2.2-alpha']
+    paths: ['.github/workflows/publicar-22.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2738228a91035c807b83d86fd97c9c1fbbb2e7e4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Testes de pesquisa e filtro e revisao Python
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -v
+          python -m pip install pip-audit bandit
+          bandit -ll -ii lobo.py navigation.py adfilter.py homepage.py update_center.py
+          python -m pip_audit -r requirements-build.txt
+  publish:
+    if: github.ref == 'refs/heads/updates/2.2-alpha'
+    needs: audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v2.2-alpha
+      SOURCE: 2738228a91035c807b83d86fd97c9c1fbbb2e7e4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2738228a91035c807b83d86fd97c9c1fbbb2e7e4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Recuperar somente os dois builds aprovados do mesmo commit
+        run: |
+          set -euo pipefail
+          for run in 47536313778 47536313777; do
+            gh run view "$run" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion | jq -e --arg sha "$SOURCE" '.headSha == $sha and .conclusion == "success"'
+          done
+          mkdir -p arquivos
+          gh run download 47536313778 --repo "$GITHUB_REPOSITORY" --name LOBO-Browser-Android-APK-TESTE --dir build-android
+          gh run download 47536313777 --repo "$GITHUB_REPOSITORY" --name LOBO-Browser-Windows-portatil --dir build-windows
+          test -s build-android/app-debug.apk
+          test -s build-windows/LOBO-Browser.exe
+          cp build-android/app-debug.apk arquivos/LOBO-Browser-2.2-Alpha-Android.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs arquivos/LOBO-Browser-2.2-Alpha-Android.apk | tee arquivos/Android-certificate.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging arquivos/LOBO-Browser-2.2-Alpha-Android.apk | grep "versionName='2.2-alpha'"
+          cp LICENSE build-windows/LICENSE-LOBO.txt
+          printf '%s\n' 'Qt/PySide6, Chromium and Python retain their licenses.' 'https://doc.qt.io/qt-6/qtwebengine-licensing.html' 'https://www.qt.io/licensing/' 'https://docs.python.org/3/license.html' 'Experimental build; third-party redistribution license review is incomplete.' > build-windows/THIRD-PARTY-NOTICE.txt
+          (cd build-windows && zip -q -r ../arquivos/LOBO-Browser-2.2-Alpha-Windows-Portatil.zip .)
+          unzip -tq arquivos/LOBO-Browser-2.2-Alpha-Android.apk
+          unzip -tq arquivos/LOBO-Browser-2.2-Alpha-Windows-Portatil.zip
+          (cd arquivos && sha256sum *.apk *.zip > SHA256SUMS.txt)
+      - name: Publicar sem substituir outras versoes
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Versao existente; nao sobrescrever.'
+            exit 1
+          fi
+          cat > notas.md <<'EOF'
+          LOBO Browser 2.2 Alpha — Paulo Henrique Cardoso / PHC Especialistas Soft.
+          Pré-lançamento para testes: PHC Update Center consulta versões no repositório oficial somente por solicitação do usuário; não instala atualizações automaticamente. página inicial local sem anúncios e sem rede; filtro experimental de domínios de anúncios/rastreadores ligado por padrão; limpeza de sessão local em melhor esforço. Pesquisa externa via DuckDuckGo quando solicitada, com internet. O filtro não bloqueia todos os anúncios e não garante anonimato.
+          Android 8.0+: APK com assinatura de depuração verificada, não assinatura definitiva. Uma chave diferente pode impedir atualização sobre instalação anterior. Android pode bloquear a instalação por falta de verificação do desenvolvedor; não desative as proteções.
+          Windows: extraia o ZIP completo, abra LOBO-Browser.exe. Executável sem assinatura Authenticode definitiva; revisão de licenças de redistribuição de terceiros ainda pendente.
+          Builds e análise estática Android, teste gráfico Windows, testes de filtro/política de pesquisa e revisão automatizada Python aprovados. Não são prova de navegação real em todos os aparelhos/redes nem auditoria independente. Testes físicos e assinaturas definitivas pendentes.
+          Mantenha as proteções do sistema ativas. Não use dados bancários ou confidenciais durante testes.
+          SHA256SUMS.txt: integridade dos pacotes.
+          EOF
+          gh release create "$TAG" arquivos/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --title "LOBO Browser 2.2 Alpha - Android e Windows" --notes-file notas.md --prerelease
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets,isPrerelease
