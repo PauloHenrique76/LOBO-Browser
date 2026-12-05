@@ -45,7 +45,6 @@ public class MainActivity extends Activity {
         TextClock clock = new TextClock(this); clock.setFormat12Hour("HH:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextColor(GREEN); clock.setTextSize(28); home.addView(clock);
         TextView info = new TextView(this); info.setText("Página inicial local • sem anúncios\nPesquise na barra acima e pressione Ir.\nFiltro de anúncios e rastreadores experimental.\nInício / Limpar encerra a sessão local.\n\nPaulo Henrique Cardoso\nPHC Especialistas Soft"); info.setTextColor(0xffdceee3); info.setGravity(android.view.Gravity.CENTER); info.setTextSize(14); home.addView(info);
         Button search = new Button(this); search.setText("Pesquisar / acessar site"); search.setOnClickListener(v->{address.requestFocus();((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);}); home.addView(search);
-        Button update = new Button(this); update.setText("PHC Update Center"); update.setOnClickListener(v->UpdateCenter.check(this)); home.addView(update);
         root.addView(home,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         address.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_GO){navigate();return true;}return false;});
