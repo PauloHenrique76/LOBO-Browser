@@ -47,7 +47,18 @@ public class MainActivity extends Activity {
         WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setAllowFileAccessFromFileURLs(false); s.setAllowUniversalAccessFromFileURLs(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); s.setCacheMode(WebSettings.LOAD_NO_CACHE); s.setSaveFormData(false); s.setSupportMultipleWindows(false); s.setJavaScriptCanOpenWindowsAutomatically(false); s.setSafeBrowsingEnabled(true); s.setMediaPlaybackRequiresUserGesture(true);
         CookieManager cookies=CookieManager.getInstance(); cookies.setAcceptCookie(true); cookies.setAcceptThirdPartyCookies(web,false);
         web.setWebViewClient(new WebViewClient(){
-            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){ if(!"https".equalsIgnoreCase(r.getUrl().getScheme())){status.setText("Endereço bloqueado: somente HTTPS");return true;} return false; }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){
+                Uri target=r.getUrl();
+                if(!"https".equalsIgnoreCase(target.getScheme()) || target.getHost()==null || target.getUserInfo()!=null){
+                    if(r.isForMainFrame())status.setText("Endereço bloqueado: HTTPS válido sem credenciais embutidas");
+                    return true;
+                }
+                return false;
+            }
+            @Override public void onSafeBrowsingHit(WebView v,WebResourceRequest r,int threatType,SafeBrowsingResponse response){
+                response.backToSafety(true);
+                if(r.isForMainFrame()){mainFrameFailed=true;status.setText("Página bloqueada pelo Safe Browsing");}
+            }
             @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();mainFrameFailed=true;status.setText("Conexão bloqueada: certificado inválido");}
             @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){if(clearing || closing)return;mainFrameFailed=false;address.setText(url);status.setText("Carregando • HTTPS");}
             @Override public void onPageFinished(WebView v,String url){if(closing || clearing)return;if(resetHistory){v.clearHistory();resetHistory=false;}if(!mainFrameFailed && url.startsWith("https://"))status.setText("Sessão temporária experimental • HTTPS");}
