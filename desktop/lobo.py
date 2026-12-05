@@ -3,7 +3,8 @@ import sys
 import os
 from pathlib import Path
 from PySide6.QtCore import Qt, QUrl, QTimer, QTime
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QKeySequence, QDesktopServices
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QToolBar, QLineEdit, QTabWidget, QLabel, QMessageBox, QFileDialog, QProgressBar)
 from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineSettings, QWebEngineUrlRequestInterceptor, QWebEngineUrlRequestInfo
@@ -11,7 +12,8 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from navigation import resolve_input
 from adfilter import is_blocked
 from homepage import HOME_HTML
-VERSION = '2.1-alpha'
+from update_center import API as UPDATE_API, PORTAL as UPDATE_PORTAL, newer_release
+VERSION = '2.2-alpha'
 HOME = 'lobo-home'
 STYLE = '''
 QMainWindow, QWidget { background: #101815; color: #e0f0e7; font-size: 14px; }
@@ -126,6 +128,10 @@ class Browser(QMainWindow):
         self.ads_action = QAction('Bloquear anúncios e rastreadores', self, checkable=True)
         self.ads_action.setChecked(True); self.ads_action.toggled.connect(self.set_ads_policy)
         menu.addAction(self.ads_action)
+        self.update_manager = QNetworkAccessManager(self)
+        self.update_manager.setTransferTimeout(15000)
+        self.update_reply = None
+        update_action = QAction('PHC Update Center', self); update_action.triggered.connect(self.check_updates); menu.addAction(update_action)
         for title, callback in [('Encerrar e limpar sessão', self.clear_session), ('Limpar cookies da sessão', self.clear_cookies), ('Salvar página em PDF', self.save_pdf),
                                 ('Zoom +', lambda: self.zoom(.1)), ('Zoom −', lambda: self.zoom(-.1)),
                                 ('Zoom padrão', lambda: self.zoom(0)), ('Sobre o LOBO', self.about)]:
@@ -257,6 +263,32 @@ class Browser(QMainWindow):
     def fullscreen_request(self, request):
         request.accept()
         if request.toggleOn() != self.isFullScreen(): self.toggle_fullscreen()
+    def check_updates(self):
+        if self.update_reply is not None:
+            return
+        request = QNetworkRequest(QUrl(UPDATE_API))
+        request.setRawHeader(b'User-Agent', b'LOBO-Browser/2.2')
+        request.setRawHeader(b'Accept', b'application/vnd.github+json')
+        request.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
+        self.update_reply = self.update_manager.get(request)
+        self.update_reply.finished.connect(self.update_finished)
+        self.statusBar().showMessage('Consultando PHC Update Center...')
+    def update_finished(self):
+        reply = self.update_reply
+        self.update_reply = None
+        try:
+            if reply.error() != QNetworkReply.NetworkError.NoError or reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute) != 200:
+                raise ValueError('Servidor indisponivel')
+            tag = newer_release(bytes(reply.readAll()), VERSION)
+        except (ValueError, TypeError):
+            QMessageBox.warning(self, 'PHC Update Center', 'Não foi possível consultar as versões oficiais. Nenhuma atualização foi instalada.')
+            return
+        finally:
+            reply.deleteLater()
+        message = ('Nova versão encontrada: '+tag) if tag else 'Nenhuma versão mais recente encontrada.'
+        message += '\n\nO portal permite consultar os arquivos. Não há instalação automática. Use somente pacotes com assinatura permanente verificada.'
+        if QMessageBox.question(self, 'PHC Update Center', message+'\nAbrir o portal oficial?', QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            QDesktopServices.openUrl(QUrl(UPDATE_PORTAL))
     def about(self):
         QMessageBox.information(self, 'Sobre', f'LOBO Browser {VERSION}\nProjeto PHC Especialistas Soft\nMotor Qt WebEngine / Chromium\nPerfil privado em memória. Não é VPN, antivírus ou garantia de anonimato.')
     def closeEvent(self, event):

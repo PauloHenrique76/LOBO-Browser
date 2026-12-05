@@ -41,10 +41,11 @@ public class MainActivity extends Activity {
         status = new TextView(this); status.setTextColor(GREEN); status.setPadding(12,4,12,4); status.setText("HTTPS obrigatório • sessão temporária experimental"); root.addView(status);
         home = new LinearLayout(this); home.setOrientation(LinearLayout.VERTICAL); home.setGravity(android.view.Gravity.CENTER); home.setPadding(24,12,24,12);
         ImageView logo = new ImageView(this); logo.setImageResource(br.com.phc.lobobrowser.R.drawable.lobo); int logoSize=(int)(112*getResources().getDisplayMetrics().density); home.addView(logo,new LinearLayout.LayoutParams(logoSize,logoSize));
-        TextView title = new TextView(this); title.setText("LOBO BROWSER 2.1"); title.setTextColor(GREEN); title.setTextSize(24); title.setGravity(android.view.Gravity.CENTER); home.addView(title);
+        TextView title = new TextView(this); title.setText("LOBO BROWSER 2.2"); title.setTextColor(GREEN); title.setTextSize(24); title.setGravity(android.view.Gravity.CENTER); home.addView(title);
         TextClock clock = new TextClock(this); clock.setFormat12Hour("HH:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextColor(GREEN); clock.setTextSize(28); home.addView(clock);
         TextView info = new TextView(this); info.setText("Página inicial local • sem anúncios\nPesquise na barra acima e pressione Ir.\nFiltro de anúncios e rastreadores experimental.\nInício / Limpar encerra a sessão local.\n\nPaulo Henrique Cardoso\nPHC Especialistas Soft"); info.setTextColor(0xffdceee3); info.setGravity(android.view.Gravity.CENTER); info.setTextSize(14); home.addView(info);
         Button search = new Button(this); search.setText("Pesquisar / acessar site"); search.setOnClickListener(v->{address.requestFocus();((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);}); home.addView(search);
+        Button update = new Button(this); update.setText("PHC Update Center"); update.setOnClickListener(v->UpdateCenter.check(this)); home.addView(update);
         root.addView(home,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         address.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_GO){navigate();return true;}return false;});
