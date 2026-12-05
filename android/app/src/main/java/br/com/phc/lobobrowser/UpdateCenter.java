@@ -1,8 +1,6 @@
 package br.com.phc.lobobrowser;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Intent;
-import android.net.Uri;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
@@ -15,7 +13,6 @@ import java.util.regex.Matcher;
 
 final class UpdateCenter {
     private static final String API="https://api.github.com/repos/PauloHenrique76/LOBO-Browser/releases?per_page=30";
-    private static final String PORTAL="https://github.com/PauloHenrique76/LOBO-Browser/releases";
     private static final Pattern TAG=Pattern.compile("v([0-9]{1,4})\\.([0-9]{1,4})(?:\\.([0-9]{1,4}))?(-alpha)?");
     static long key(String tag){
         Matcher m=TAG.matcher(tag);
@@ -54,10 +51,8 @@ final class UpdateCenter {
             activity.runOnUiThread(()->{
                 if(activity.isFinishing()||activity.isDestroyed())return;
                 new AlertDialog.Builder(activity).setTitle("PHC Update Center")
-                    .setMessage(message+"\n\nConsulte o portal oficial. Instalação automática desativada; use somente pacotes com assinatura permanente verificada.")
-                    .setNegativeButton("Fechar",null).setPositiveButton("Portal oficial",(d,w)->{
-                        try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(PORTAL)));}catch(Exception e){new AlertDialog.Builder(activity).setMessage(PORTAL).setPositiveButton("OK",null).show();}
-                    }).show();
+                    .setMessage(message+"\n\nInstalação automática desativada. Aguarde a distribuição oficial de pacotes assinados.")
+                    .setPositiveButton("Fechar",null).show();
             });
         },"lobo-update-check").start();
     }
