@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
 from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from navigation import resolve_input
-VERSION = '1.0.3-alpha'
+VERSION = '2.0-alpha'
 HOME = 'https://duckduckgo.com/'
 STYLE = '''
 QMainWindow, QWidget { background: #101815; color: #e0f0e7; font-size: 14px; }
