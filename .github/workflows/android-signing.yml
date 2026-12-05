@@ -1,7 +1,7 @@
-name: Verificar assinatura Android e preparar APK release
+name: LOBO 2.1 - assinatura permanente Android
 on:
   push:
-    branches: ['security/2.0-signing']
+    branches: ['security/2.1-signing']
     paths:
       - 'android/**'
       - '.github/workflows/android-signing.yml'
@@ -48,7 +48,7 @@ jobs:
           path: android/verified-debug/
           if-no-files-found: error
   sign-release:
-    if: github.ref == 'refs/heads/security/2.0-signing' && (vars.LOBO_ENABLE_ANDROID_RELEASE_SIGNING == 'true' || (github.event_name == 'workflow_dispatch' && inputs.release_signing))
+    if: github.ref == 'refs/heads/security/2.1-signing' && (vars.LOBO_ENABLE_ANDROID_RELEASE_SIGNING == 'true' || (github.event_name == 'workflow_dispatch' && inputs.release_signing))
     needs: verify-debug
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -68,6 +68,15 @@ jobs:
         with:
           gradle-version: '8.9'
           cache-disabled: true
+      - name: Preparar comprovante de propriedade se solicitado pelo console
+        env:
+          REGISTRATION: ${{ secrets.LOBO_ANDROID_REGISTRATION_PROPERTIES }}
+        run: |
+          set -euo pipefail
+          if [ -n "$REGISTRATION" ]; then
+            mkdir -p app/src/main/assets
+            printf '%s\n' "$REGISTRATION" > app/src/main/assets/adi-registration.properties
+          fi
       - run: gradle --no-daemon :app:lintRelease :app:assembleRelease
       - name: Assinar e conferir certificado do proprietario
         env:
@@ -86,15 +95,16 @@ jobs:
           bt="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p signed
           "$bt/zipalign" -f -v 4 app/build/outputs/apk/release/app-release-unsigned.apk signed/aligned.apk
-          "$bt/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out signed/LOBO-Browser-2.0-Android-release.apk signed/aligned.apk
-          "$bt/zipalign" -c -v 4 signed/LOBO-Browser-2.0-Android-release.apk
-          "$bt/apksigner" verify --verbose --print-certs signed/LOBO-Browser-2.0-Android-release.apk > signed/certificate.txt
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out signed/LOBO-Browser-2.1-Android-release.apk signed/aligned.apk
+          "$bt/zipalign" -c -v 4 signed/LOBO-Browser-2.1-Android-release.apk
+          "$bt/aapt" dump badging signed/LOBO-Browser-2.1-Android-release.apk | grep "versionName='2.1-alpha'"
+          "$bt/apksigner" verify --verbose --print-certs signed/LOBO-Browser-2.1-Android-release.apk > signed/certificate.txt
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signed/certificate.txt | tr '[:upper:]' '[:lower:]')"
           expected="$(printf '%s' "$EXPECTED_CERT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           test "${#expected}" -eq 64 && test "$actual" = "$expected"
           rm -f signed/aligned.apk
           cd signed
-          sha256sum LOBO-Browser-2.0-Android-release.apk > SHA256SUMS.txt
+          sha256sum LOBO-Browser-2.1-Android-release.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: LOBO-Android-release-assinado-nao-publicado
